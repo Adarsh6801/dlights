@@ -9,3 +9,14 @@ export async function read(path) {
     return null;
   }
 }
+
+/**
+ * As read(), but null only means "does not exist"; if the API is down it throws.
+ * Search engines drop pages that answer 404, so an outage must not look like one.
+ */
+export async function readItem(path) {
+  const r = await fetch(`${API}/api${path}`, { cache: 'no-store' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`The API answered ${r.status} for ${path}`);
+  return r.json();
+}

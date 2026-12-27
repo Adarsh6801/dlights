@@ -38,6 +38,10 @@ The pictures in `web/public/renders` are computer-made stock photos. They show f
 
 Write posts under Blog in the admin panel. Drafts stay hidden until published. The owner's name, photo and story are under Shop, and appear on the home and About pages once the name is filled in.
 
+## Dashboard
+
+The admin panel opens on Home: work to do now, rentals leaving and returning this week, money, rental and sale stock, and sales. The figures come from `server/src/dashboard.js`. Sales count every order placed except cancelled ones, after discounts, without deposits or courier charges.
+
 ## Admin on a phone
 
 Once the site is online, open `/admin` on the phone and choose Add to Home Screen. On the same Wi-Fi as this computer, `http://COMPUTER-IP:3000/admin` works too.
@@ -54,6 +58,14 @@ Once the site is online, open `/admin` on the phone and choose Add to Home Scree
 - A rental blocks stock from the first day to the return day, and longer if the lights are late.
 - Stock is reserved when an order is placed, and given back when it is cancelled.
 - Prices are always calculated by the server. Payment is offline.
+
+## Search engines
+
+Page titles, descriptions, share pictures, `/sitemap.xml` and `/robots.txt` are made from the products, categories, posts and shop details, so they stay current by themselves. Cart, account and order pages are kept out of search results.
+
+- Fill in the town, address and phone under Shop details. The town is added to page titles, which is what people nearby search for.
+- Copy `web/.env.example` to `web/.env.production` and set `SITE_URL` to the real address before going live.
+- Then add the site to Google Search Console and submit `/sitemap.xml`, and make a Google Business Profile for the shop.
 
 ## Going live
 

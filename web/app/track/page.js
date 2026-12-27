@@ -16,7 +16,6 @@ export default function Track() {
   }
   return (
     <div className="page wrap">
-      <title>My order</title>
       <h1>My order</h1>
       <form className="find" onSubmit={find}>
         <label>Order number<input id="code" name="code" placeholder="DL-" required maxLength={20} autoCapitalize="characters" /></label>

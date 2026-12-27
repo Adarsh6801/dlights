@@ -7,7 +7,7 @@ export class HttpError extends Error {
 
 const DAY = 86400000;
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-const addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 export const countDays = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY) + 1;
 
 export function checkDates(from, to, allowPast = false) {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import Dashboard from './Dashboard.jsx';
 import Orders from './Orders.jsx';
 import NewOrder from './NewOrder.jsx';
 import Products from './Products.jsx';
@@ -9,6 +10,7 @@ import Posts from './Posts.jsx';
 import Settings from './Settings.jsx';
 
 const PAGES = {
+  home: ['Home', Dashboard, 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'],
   orders: ['Orders', Orders, 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'],
   products: ['Products', Products, 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8'],
   customers: ['Customers', Customers, 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-5 4-7 8-7s8 2 8 7'],
@@ -17,15 +19,16 @@ const PAGES = {
 };
 const ALL = { ...PAGES, categories: ['Categories', Categories], 'new-order': ['New order', NewOrder] };
 const PARENT = { 'new-order': 'orders', categories: 'products' };
-const here = () => (ALL[location.hash.slice(1)] ? location.hash.slice(1) : 'orders');
+const here = () => { const hash = location.hash.slice(1); return ALL[hash.split('?')[0]] ? hash : 'home'; }; // a page, then what to show on it: orders?status=new
 
 export default function App() {
   const [user, setUser] = useState(undefined);
-  const [page, setPage] = useState(here);
+  const [place, setPlace] = useState(here);
+  const [page, query] = place.split('?');
   const [visit, setVisit] = useState(0); // tapping the open tab again returns to its list
   useEffect(() => {
     api('/me').then(setUser, () => setUser(null));
-    const out = () => setUser(null), move = () => { setPage(here()); window.scrollTo(0, 0); };
+    const out = () => setUser(null), move = () => { setPlace(here()); window.scrollTo(0, 0); };
     window.addEventListener('signed-out', out); window.addEventListener('hashchange', move);
     return () => { window.removeEventListener('signed-out', out); window.removeEventListener('hashchange', move); };
   }, []);
@@ -37,9 +40,9 @@ export default function App() {
       <header><b>Shop admin</b><a href="/" target="_blank" rel="noreferrer">See shop</a>
         <button className="plain" onClick={() => api('/logout', { method: 'POST' }).then(() => setUser(null))}>Sign out</button></header>
       <nav aria-label="Main">{Object.entries(PAGES).map(([k, [label, , icon]]) => (
-        <a key={k} href={'#' + k} onClick={() => k === page && setVisit((n) => n + 1)} aria-current={k === (PARENT[page] || page) ? 'page' : undefined}>
+        <a key={k} href={'#' + k} onClick={() => k === place && setVisit((n) => n + 1)} aria-current={k === (PARENT[page] || page) ? 'page' : undefined}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>{label}</a>))}</nav>
-      <main><Page key={page + visit} /></main>
+      <main><Page key={place + visit} query={query} /></main>
     </div>
   );
 }

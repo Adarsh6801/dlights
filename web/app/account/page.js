@@ -21,7 +21,6 @@ export default function Account() {
   );
   return (
     <div className="page wrap">
-      <title>Your account</title>
       <div className="head"><h1>{user.company || user.name}</h1><button type="button" className="link" onClick={signOut}>Sign out</button></div>
       <p className="lead">{[user.company && user.name, user.email, user.phone].filter(Boolean).join(', ')}</p>
       <h2>Your orders</h2>

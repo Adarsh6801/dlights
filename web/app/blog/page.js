@@ -1,6 +1,10 @@
 import { PostCard } from '@/components/Posts';
 import { read } from '@/lib/api';
-export const metadata = { title: 'Blog' };
+import { pageMeta } from '@/lib/seo';
+export async function generateMetadata() {
+  const posts = await read('/posts');
+  return pageMeta({ title: 'Blog: lighting for weddings, festivals and events', description: 'Advice on choosing, renting and putting up mala bulbs, serial sets and floodlights for weddings, festivals and events.', path: '/blog', index: posts?.length !== 0 });
+}
 export default async function Blog() {
   const posts = await read('/posts');
   return (

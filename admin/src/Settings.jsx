@@ -11,8 +11,8 @@ export default function Settings() {
   const field = (k, label, extra) => <label>{label}<input id={k} value={s[k] ?? ''} onChange={(e) => setS({ ...s, [k]: e.target.value })} {...extra} /></label>;
   const save = async (e) => {
     e.preventDefault();
-    const { shopName, phone, whatsapp, address, hours, gstin = '', email = '', ownerName = '', ownerRole = '', ownerAbout = '', ownerPhoto = '' } = s;
-    try { setS(await api('/settings', { method: 'PUT', body: { shopName, phone, whatsapp, address, hours, gstin, email, ownerName, ownerRole, ownerAbout, ownerPhoto, courierFee: Number(s.courierFee) } })); setNote('Saved.'); }
+    const { shopName, phone, whatsapp, address, city = '', hours, gstin = '', email = '', ownerName = '', ownerRole = '', ownerAbout = '', ownerPhoto = '' } = s;
+    try { setS(await api('/settings', { method: 'PUT', body: { shopName, phone, whatsapp, address, city, hours, gstin, email, ownerName, ownerRole, ownerAbout, ownerPhoto, courierFee: Number(s.courierFee) } })); setNote('Saved.'); }
     catch (err) { setNote(err.message); }
   };
   const password = async (e) => {
@@ -27,7 +27,7 @@ export default function Settings() {
       <form onSubmit={save}><section>
         {field('shopName', 'Shop name', { required: true, maxLength: 60 })}{field('courierFee', 'Courier charge per order (₹)', { type: 'number', min: 0, step: 1, required: true })}
         {field('phone', 'Phone', { maxLength: 20 })}{field('whatsapp', 'WhatsApp number', { maxLength: 20 })}
-        {field('email', 'Email', { type: 'email', maxLength: 200 })}{field('address', 'Address', { maxLength: 300 })}{field('hours', 'Opening hours', { maxLength: 120 })}{field('gstin', 'GSTIN, shown on invoices', { maxLength: 15 })}
+        {field('email', 'Email', { type: 'email', maxLength: 200 })}{field('address', 'Address', { maxLength: 300 })}{field('city', 'Town or city, shown in Google results', { maxLength: 60 })}{field('hours', 'Opening hours', { maxLength: 120 })}{field('gstin', 'GSTIN, shown on invoices', { maxLength: 15 })}
       </section><section>
         <h2>Owner</h2>
         <p className="full hint">Shown on the home and About pages once the name is filled in.</p>

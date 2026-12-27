@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import Art from '@/components/Art';
+import JsonLd from '@/components/JsonLd';
 import Hero from '@/components/Hero';
 import Owner from '@/components/Owner';
 import { PostCard } from '@/components/Posts';
 import ProductCard from '@/components/ProductCard';
 import { read } from '@/lib/api';
+import { inCity, pageMeta, shopData, siteUrl } from '@/lib/seo';
 import { rupees } from '@/lib/shop';
 
 const STEPS = [
@@ -15,13 +17,24 @@ const STEPS = [
 ];
 const PICTURE = { mala: 'mala', serial: 'serial', mh: 'mh', accessory: 'accessory', led: 'electronics', electronics: 'electronics' };
 
+export async function generateMetadata() {
+  const shop = await read('/settings');
+  return pageMeta({
+    fullTitle: `${shop?.shopName || 'D Lights'}: wedding and festival lights to rent or buy${inCity(shop)}`,
+    description: `Rent or buy mala bulbs, serial sets and MH lamps${inCity(shop)} for weddings, festivals and events. Everyday electricals too. Shop pickup or courier.`,
+    path: '/',
+  });
+}
+
 export default async function Home() {
+  const site = await siteUrl();
   const [products, shop, categories, posts] = await Promise.all([read('/products'), read('/settings'), read('/categories'), read('/posts')]);
   const kinds = categories?.filter((c) => c.onHome) || [];
   const picks = products?.filter((p) => p.featured).slice(0, 8) || [];
   const shown = picks.length ? picks : products?.slice(0, 8) || [];
   return (
     <>
+      {shop && <JsonLd data={[shopData(shop, site), { '@type': 'WebSite', '@id': `${site}/#site`, name: shop.shopName, url: `${site}/`, inLanguage: 'en-IN', publisher: { '@id': `${site}/#shop` } }]} />}
       <Hero name={shop?.shopName || 'D Lights'} />
       {kinds.length > 0 && <section className="band"><div className="wrap">
         <div className="head"><h2>What we have</h2><Link href="/shop">See everything</Link></div>

@@ -3,6 +3,7 @@ import { AccountProvider } from '@/components/Account';
 import { CartProvider } from '@/components/Cart';
 import Header from '@/components/Header';
 import { read } from '@/lib/api';
+import { siteUrl } from '@/lib/seo';
 import './globals.css';
 
 
@@ -10,6 +11,7 @@ export const viewport = { themeColor: '#15171a' };
 export async function generateMetadata() {
   const name = (await read('/settings'))?.shopName || 'D Lights';
   return {
+    metadataBase: new URL(await siteUrl()),
     title: { default: `${name}: lights and electricals to rent or buy`, template: `%s | ${name}` },
     description: 'Mala bulbs, serial sets and MH lamps to rent or buy for weddings and festivals, and everyday electricals. Shop pickup or courier.',
   };
@@ -20,7 +22,7 @@ export default async function Layout({ children }) {
   const shop = settings || { shopName: 'D Lights' };
   const wa = shop.whatsapp?.replace(/\D/g, '');
   return (
-    <html lang="en">
+    <html lang="en-IN">
       <body>
         <AccountProvider><CartProvider>
           <a className="skip" href="#main">Skip to content</a>

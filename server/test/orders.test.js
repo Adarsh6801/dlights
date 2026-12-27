@@ -20,6 +20,7 @@ const { createApp } = await import('../src/app.js');
 const { customerToken } = await import('../src/accounts.js');
 const { Product, Order, Admin, Settings, Customer, Category, Post, addFirstCategories } = await import('../src/models.js');
 const { today } = await import('../src/orders.js');
+const { span } = await import('../src/dashboard.js');
 
 let base, server, lamp, buyer, me, boss;
 const day = (n) => new Date(Date.parse(today()) + n * 86400000).toISOString().slice(0, 10);
@@ -204,8 +205,51 @@ test('only published posts are public, and drafts can be published later', async
   assert.equal((await call('GET', '/posts')).body.length, 0);
 });
 test('owner details are saved and shown', async () => {
-  const s = { shopName: 'Shop', phone: '', whatsapp: '', address: '', hours: '', gstin: '', courierFee: 120, email: '', ownerName: 'Test Owner', ownerRole: 'Owner', ownerAbout: 'About', ownerPhoto: '' };
+  const s = { shopName: 'Shop', phone: '', whatsapp: '', address: '', hours: '', gstin: '', courierFee: 120, email: '', ownerName: 'Test Owner', ownerRole: 'Owner', ownerAbout: 'About', ownerPhoto: '', city: 'Kochi' };
   assert.equal((await call('PUT', '/admin/settings', s, boss)).status, 200);
   assert.equal((await call('GET', '/settings')).body.ownerName, 'Test Owner');
+  assert.equal((await call('GET', '/settings')).body.city, 'Kochi');
   assert.equal((await call('PUT', '/admin/settings', { ...s, ownerPhoto: 'javascript:alert(1)' }, boss)).status, 400);
+});
+
+test('the dashboard counts work, money, stock and sales', async () => {
+  const sold = (await call('POST', '/orders', order('buy', 2, 200))).body.code;
+  const rented = (await call('POST', '/orders', order('rent', 1, 80, { rentFrom: today(), rentTo: day(2) }))).body.code;
+  const gone = (await call('POST', '/orders', order('buy', 1, 100))).body.code;
+  const find = (code) => Order.findOne({ code });
+  await call('PATCH', '/admin/orders/' + (await find(gone)).id, { status: 'cancelled' }, boss);
+  assert.equal((await call('GET', '/admin/dashboard')).status, 401);
+  let d = (await call('GET', '/admin/dashboard?period=7d', undefined, boss)).body;
+  assert.deepEqual(d.now, { fresh: 2, toPack: 0, dueBack: 0, late: 0 });
+  assert.deepEqual([d.sales.rent, d.sales.sale, d.sales.orders, d.sales.bars.length], [30, 200, 2, 7]);
+  assert.equal(d.sales.bars[6].sale, 200);
+  assert.deepEqual([d.week[0].out.length, d.week[2].back.length], [1, 1]);
+  assert.equal(d.money.owed, 0); // nothing is owed until the shop confirms
+  assert.equal(d.low[0].left, 1);
+
+  const r = await find(rented);
+  for (const status of ['confirmed', 'ready', 'handed_over']) await call('PATCH', '/admin/orders/' + r.id, { status }, boss);
+  await call('PATCH', '/admin/orders/' + r.id, { paid: true }, boss);
+  const s = await find(sold);
+  await call('PATCH', '/admin/orders/' + s.id, { status: 'confirmed' }, boss);
+  await call('PATCH', `/admin/orders/${s.id}/prices`, { items: [], discount: 50, courierFee: 0 }, boss);
+  d = (await call('GET', '/admin/dashboard?period=12m', undefined, boss)).body;
+  assert.deepEqual(d.money, { owed: 150, owedOrders: 1, held: 50, heldOrders: 1 });
+  assert.equal(d.sales.sale, 150);
+  assert.equal(d.sales.bars.length, 12);
+  assert.deepEqual([d.rental.out, d.rental.own], [1, 2]);
+  assert.equal((await call('GET', '/admin/orders?status=unpaid', undefined, boss)).body.length, d.money.owedOrders);
+  assert.equal((await call('GET', '/admin/orders?status=deposits', undefined, boss)).body.length, d.money.heldOrders);
+
+  await Order.updateOne({ code: rented }, { rentTo: day(-1) });
+  assert.equal((await call('GET', '/admin/dashboard', undefined, boss)).body.now.late, 1);
+  assert.equal((await call('GET', '/admin/orders?status=late', undefined, boss)).body.length, 1);
+});
+test('a sale is counted once, in the right period', async () => {
+  const make = (days) => Order.collection.insertOne({ code: 'T' + days, customer: { name: 'A' }, status: 'completed', items: [], subtotal: 100, discount: 0, createdAt: new Date(Date.parse(day(-days) + 'T00:30:00+05:30')) });
+  for (const n of [0, 6, 7, 13, 14]) await make(n);
+  const { sales } = (await call('GET', '/admin/dashboard?period=7d', undefined, boss)).body;
+  assert.deepEqual([sales.sale, sales.before, sales.bars[0].sale, sales.bars[6].sale], [200, 200, 100, 100]);
+  const y = span('12m', '2026-12-27');
+  assert.deepEqual([y.from, y.before, y.beforeEnd, y.end], ['2026-01-01', '2025-01-01', '2025-12-28', '2026-12-28']);
 });

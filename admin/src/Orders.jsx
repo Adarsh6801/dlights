@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, day, rupees } from './api.js';
 import Prices from './Prices.jsx';
 
@@ -11,11 +11,12 @@ const nextStep = (o) => ({
   handed_over: ['completed', isRent(o) ? 'Mark returned' : 'Mark completed'],
 }[o.status]);
 
-export default function Orders() {
-  const [filter, setFilter] = useState('');
+export default function Orders({ query }) {
+  const asked = new URLSearchParams(query);
+  const [filter, setFilter] = useState(asked.get('status') || '');
   const [orders, setOrders] = useState(null);
   const [sum, setSum] = useState(null);
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(asked.get('open'));
   const [pricing, setPricing] = useState(null);
   const [error, setError] = useState('');
 
@@ -26,6 +27,10 @@ export default function Orders() {
     } catch (e) { setError(e.message); }
   }, [filter]);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+
+  // coming from the dashboard, bring the chosen order into view once
+  const arrived = useRef(!asked.get('open'));
+  useEffect(() => { if (orders && !arrived.current) { arrived.current = true; document.getElementById(asked.get('open'))?.scrollIntoView({ block: 'center' }); } }, [orders]);
 
   const change = async (o, body, part = '', method = 'PATCH') => {
     try { await api(`/orders/${o._id}${part}`, { method, body }); setPricing(null); await load(); }
@@ -40,17 +45,17 @@ export default function Orders() {
         <button onClick={() => setFilter('new')} className={sum.fresh ? 'hot' : ''}><b>{sum.fresh}</b>new to confirm</button>
         <button onClick={() => setFilter('todo')}><b>{sum.goingOut}</b>to pack or hand over</button>
         <button onClick={() => setFilter('due')}><b>{sum.dueBack}</b>due back today</button>
-        <button onClick={() => setFilter('due')} className={sum.overdue ? 'hot' : ''}><b>{sum.overdue}</b>overdue</button>
+        <button onClick={() => setFilter('late')} className={sum.overdue ? 'hot' : ''}><b>{sum.overdue}</b>overdue</button>
       </div>}
       <div className="chips">
-        {[['', 'All'], ...Object.entries(NAMES), ['todo', 'To hand over'], ['due', 'Due back']].map(([k, n]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{n}</button>)}
+        {[['', 'All'], ...Object.entries(NAMES), ['todo', 'To hand over'], ['due', 'Due back today'], ['late', 'Overdue'], ['unpaid', 'Not paid'], ['deposits', 'Deposits held']].map(([k, n]) => <button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)}>{n}</button>)}
       </div>
       {error && <p className="bad" role="alert">{error}</p>}
       {orders?.length === 0 && <p className="empty">No orders here.</p>}
       <ul className="orders">{orders?.map((o) => {
         const step = nextStep(o), shown = open === o._id;
         return (
-          <li key={o._id}>
+          <li key={o._id} id={o._id}>
             <button className="summary" aria-expanded={shown} onClick={() => setOpen(shown ? null : o._id)}>
               <span><b>{o.customer.company || o.customer.name}</b><small>{o.code}, {new Date(o.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</small></span>
               <span>{isRent(o) ? `Rent ${day(o.rentFrom)} to ${day(o.rentTo)}` : 'Buy'}<small>{o.fulfilment === 'pickup' ? 'Shop pickup' : 'Courier'}</small></span>

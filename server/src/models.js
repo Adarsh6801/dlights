@@ -105,6 +105,7 @@ export const Settings = model('Settings', new Schema({
   phone: { type: String, default: '' },
   whatsapp: { type: String, default: '' },
   address: { type: String, default: '' },
+  city: { type: String, default: '' }, // shown in search results, as in "lights to rent in Kochi"
   hours: { type: String, default: '' },
   email: { type: String, default: '' },
   ownerName: { type: String, default: '' },

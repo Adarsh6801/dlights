@@ -14,6 +14,7 @@ import { serverDir } from './env.js';
 import { Product, Order, Settings, Admin, Category, Customer, Post, DRAWINGS, STATUSES, getSettings } from './models.js';
 import { HttpError, checkDates, editPrices, freeToRent, issueInvoice, moveOrder, placeOrder, quote, today } from './orders.js';
 import { accountRoutes, id, limiter, needCustomer, newPassword, phone, readCustomer, text } from './accounts.js';
+import { HELD, PERIODS, UNPAID, dashboard } from './dashboard.js';
 import { sendInvoice } from './invoice.js';
 import { fileType, open, save } from './storage.js';
 
@@ -53,7 +54,7 @@ const shopOrder = orderBase.extend(shopCart.shape).superRefine(needAddress);
 const image = z.string().regex(/^(\/(uploads|renders)\/[\w-]+\.(jpg|png|webp))?$/);
 const settingsSchema = z.object({
   shopName: text(60).min(1, 'Enter the shop name.'),
-  phone: text(20), whatsapp: text(20), address: text(300), hours: text(120), gstin: text(15), courierFee: rupees,
+  phone: text(20), whatsapp: text(20), address: text(300), city: text(60).default(''), hours: text(120), gstin: text(15), courierFee: rupees,
   email: z.union([z.literal(''), z.email('Enter a valid email address.').max(200)]),
   ownerName: text(80), ownerRole: text(80), ownerAbout: text(2000), ownerPhoto: image,
 });
@@ -220,11 +221,15 @@ export function createApp() {
     ]);
     res.json({ fresh, goingOut, dueBack, overdue, today: t });
   });
+  admin.get('/dashboard', async (req, res) => res.json(await dashboard(z.enum(PERIODS).catch('30d').parse(req.query.period))));
   admin.get('/orders', async (req, res) => {
     const f = {};
     if (STATUSES.includes(req.query.status)) f.status = req.query.status;
     if (req.query.status === 'todo') f.status = { $in: ['confirmed', 'ready'] };
-    if (req.query.status === 'due') Object.assign(f, { status: 'handed_over', rentTo: { $ne: null, $lte: today() } });
+    if (req.query.status === 'due') Object.assign(f, { status: 'handed_over', rentTo: today() });
+    if (req.query.status === 'late') Object.assign(f, { status: 'handed_over', rentTo: { $ne: null, $lt: today() } });
+    if (req.query.status === 'unpaid') Object.assign(f, UNPAID);
+    if (req.query.status === 'deposits') Object.assign(f, HELD);
     res.json(await Order.find(f).sort({ createdAt: -1 }).limit(300).lean());
   });
   admin.patch('/orders/:id', async (req, res) => {
