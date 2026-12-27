@@ -5,7 +5,7 @@ import { priceFor, useAccount } from './Account';
 import { useCart } from './Cart';
 import { Dates, Qty } from './Fields';
 import { countDays, countDaysLabel } from '@/lib/dates';
-import { rupees, send } from '@/lib/shop';
+import { rentCost, rentText, rupees, send } from '@/lib/shop';
 
 export default function AddToCart({ p, start }) {
   const cart = useCart();
@@ -32,7 +32,7 @@ export default function AddToCart({ p, start }) {
   const stock = mode === 'buy' ? p.saleStock : free;
   const left = stock == null ? null : Math.max(0, stock - inCart);
   const days = dated ? countDays(rentFrom, rentTo) : 1;
-  const sum = mode === 'rent' ? priceFor(user, p, 'rent') * qty * days : priceFor(user, p, 'buy') * qty;
+  const sum = mode === 'rent' ? rentCost(priceFor(user, p, 'rent'), p.rentPacks, days) * qty : priceFor(user, p, 'buy') * qty;
   const blocked = mode === 'rent' ? !dated || free == null || qty > left : qty > left;
 
   if (!canRent && !canBuy) return <p className="notice">Please ask the shop about this product.</p>;
@@ -44,7 +44,7 @@ export default function AddToCart({ p, start }) {
     <div className="buybox">
       <fieldset className="switch">
         <legend className="sr">Rent or buy</legend>
-        {canRent && <label><input type="radio" name="mode" checked={mode === 'rent'} onChange={() => setMode('rent')} /><span><b>Rent</b>{rupees(priceFor(user, p, 'rent'))} a day</span></label>}
+        {canRent && <label><input type="radio" name="mode" checked={mode === 'rent'} onChange={() => setMode('rent')} /><span><b>Rent</b>{rentText(p, priceFor(user, p, 'rent'))}</span></label>}
         {canBuy && <label><input type="radio" name="mode" checked={mode === 'buy'} onChange={() => setMode('buy')} /><span><b>Buy</b>{rupees(priceFor(user, p, 'buy'))} each</span></label>}
       </fieldset>
       {mode === 'rent' && <Dates from={rentFrom} to={rentTo} onChange={(d) => { cart.set(d); setAdded(false); }} />}

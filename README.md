@@ -27,6 +27,7 @@ After changing admin code, run `npm run build -w admin` to update http://localho
 1. Create a private S3 bucket (leave Block Public Access on).
 2. Create an IAM user allowed only `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::YOUR-BUCKET/*`, and `s3:ListBucket` on the bucket.
 3. Put the bucket name, region and keys in `server/.env` and restart. The API prints where files are stored when it starts.
+4. If other projects use the same bucket, set `S3_PREFIX=dlights` so this shop keeps to its own folder, and limit the user to `YOUR-BUCKET/dlights/*`.
 
 Until then files are kept in `server/uploads` (product photos) and `server/private` (customer documents). They are not moved to S3 automatically, so set S3 up before adding real photos and customers.
 
@@ -38,9 +39,25 @@ The pictures in `web/public/renders` are computer-made stock photos. They show f
 
 Write posts under Blog in the admin panel. Drafts stay hidden until published. The owner's name, photo and story are under Shop, and appear on the home and About pages once the name is filled in.
 
+## Our work
+
+Under Our work in the admin panel, add a job for each house or function and choose its photos, several at a time. Jobs shown on the website appear on the home page (the latest six) and at `/work`. The first photo is the cover. Taking a photo off a job, or deleting the job, deletes the file.
+
+## Logo
+
+The logo files are in `brand/logo-v2`. Copies are used by the shop (`web/public`, `web/app/icon.png`), the admin panel (`admin/public`) and invoices (`server/src`).
+
+## Orders and invoices
+
+- **New order** in the admin panel starts with a new or an existing customer. A new one is saved to the customer list with the order.
+- An order is either rent or buy. Rent needs a first day and an expected return day, and shows how many of each product are free on those days.
+- **Change return day** on an order works the rent out again and holds the lights until the new day.
+- Orders and Invoices are separate tabs. Both have tabs with counts, a search box, and filters that can be combined. The filters are kept in the address, so Back returns to the same view.
+- **Create invoice** on an order opens it in Invoices. Choose **Close invoice** there once it is paid. Closing needs the payment method, date and reference ID (optional for cash) and marks the order paid. An invoice closed by mistake can be reopened.
+
 ## Dashboard
 
-The admin panel opens on Home: work to do now, rentals leaving and returning this week, money, rental and sale stock, and sales. The figures come from `server/src/dashboard.js`. Sales count every order placed except cancelled ones, after discounts, without deposits or courier charges.
+The admin panel opens on Home: work to do now, pending returns, pending orders, invoices not closed, rentals leaving and returning this week, money, rental and sale stock, and sales. The figures come from `server/src/dashboard.js`. Sales count every order placed except cancelled ones, after discounts, without deposits or courier charges.
 
 ## Admin on a phone
 
@@ -54,6 +71,7 @@ Once the site is online, open `/admin` on the phone and choose Add to Home Scree
 - Prices can be edited until the order is marked paid or closed. An invoice shows the date it was revised.
 - Invoices do not calculate GST.
 
+- A product can have a one-day rent and set prices, such as ₹20 for 3 days. The cheapest mix for the days booked is charged. With only set prices (one-day rent 0), every started set is charged in full.
 - Rental days include both the first day and the return day.
 - A rental blocks stock from the first day to the return day, and longer if the lights are late.
 - Stock is reserved when an order is placed, and given back when it is cancelled.

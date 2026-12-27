@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useAccount } from './Account';
 import { useCart } from './Cart';
+import Logo from './Logo';
 
 export default function Header({ shopName, categories }) {
   const { count } = useCart();
@@ -31,8 +32,8 @@ export default function Header({ shopName, categories }) {
   return (
     <header className={`top ${onPhoto && !open ? 'over' : ''}`}>
       <div className="wrap bar">
-        <Link href="/" className="brand">{shopName}</Link>
-        <nav aria-label="Main">{link('/shop?mode=rent', 'Rent')}{link('/shop?mode=buy', 'Buy')}{link('/blog', 'Blog')}{link('/about', 'About')}</nav>
+        <Link href="/" className="brand"><Logo name={shopName} /></Link>
+        <nav aria-label="Main">{link('/shop?mode=rent', 'Rent')}{link('/shop?mode=buy', 'Buy')}{link('/work', 'Our work')}{link('/blog', 'Blog')}{link('/about', 'About')}</nav>
         <div className="tools">
           <span className="wide-only">{user ? link('/account', 'Account') : link('/login', 'Sign in')}</span>
           <Link href="/cart" className="cart-link" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
@@ -43,7 +44,7 @@ export default function Header({ shopName, categories }) {
       {open && <div className="menu" id="menu"><div className="wrap">
         {link('/shop?mode=rent', 'Rent')}{link('/shop?mode=buy', 'Buy')}
         {categories?.map((c) => <span className="sub" key={c.slug}>{link(`/shop?category=${c.slug}`, c.name)}</span>)}
-        {link('/blog', 'Blog')}{link('/about', 'About the shop')}{user ? link('/account', 'Your account') : link('/login', 'Sign in or register')}
+        {link('/work', 'Our work')}{link('/blog', 'Blog')}{link('/about', 'About the shop')}{user ? link('/account', 'Your account') : link('/login', 'Sign in or register')}
       </div></div>}
     </header>
   );

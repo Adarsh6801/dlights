@@ -28,17 +28,22 @@ export default function Dashboard() {
       <div className="head"><div><h1>Today</h1><p className="hint">{long(d.today, { weekday: 'long', day: 'numeric', month: 'long' })}</p></div><a className="button" href="#new-order">New order</a></div>
       {error && <p className="bad" role="alert">{error} The figures below may be out of date.</p>}
       <div className="now">
-        <Job n={now.late} to="late" label="late to return" none="Nothing is late" tone="late" />
-        <Job n={now.fresh} to="new" label="new to confirm" none="No new orders" tone="fresh" />
-        <Job n={now.toPack} to="todo" label="to pack or hand over" none="Nothing to pack" />
-        <Job n={now.dueBack} to="due" label="due back today" none="Nothing due back today" />
+        <Job n={now.late} to="status=out&only=late" label="late to return" none="Nothing is late" tone="late" />
+        <Job n={now.fresh} to="status=pending&only=new" label="new to confirm" none="No new orders" tone="fresh" />
+        <Job n={now.toPack} to="status=pending&only=todo" label="to pack or hand over" none="Nothing to pack" />
+        <Job n={now.dueBack} to="status=out&only=due" label="due back today" none="Nothing due back today" />
+      </div>
+      <div className="lists">
+        <List title="Pending returns" none="No lights are with customers." to="orders?status=out&mode=rent" data={d.pending.returns} line={(o) => <small className={o.rentTo < d.today ? 'bad' : ''}>{o.rentTo < d.today ? `Late, expected ${day(o.rentTo)}` : o.rentTo === d.today ? 'Expected today' : `Expected ${day(o.rentTo)}`}</small>} side={(o) => o.phone} />
+        <List title="Pending orders" none="No orders are waiting." to="orders?status=pending" data={d.pending.orders} line={(o) => <small>{o.rentFrom ? `Rent from ${day(o.rentFrom)}` : `Buy, ordered ${day(o.placed)}`}</small>} side={(o) => STEP[o.status]} />
+        <List title="Invoices not closed" none="Every invoice is closed." to="invoices?state=open" data={d.pending.invoices} line={(o) => <small>{o.invoice}, {day(o.issued)}</small>} side={(o) => rupees(o.total)} />
       </div>
       {!d.setup.order && <Setup s={d.setup} />}
       <Week days={d.week} />
       <div className="trio">
         <section className="card"><h2>Money</h2>
-          <a className="figure" href="#orders?status=unpaid"><span>To collect</span><b>{rupees(money.owed)}</b><small>{money.owedOrders ? `${count(money.owedOrders, 'order')} not paid, deposits included` : 'Every confirmed order is paid'}</small></a>
-          <a className="figure" href="#orders?status=deposits"><span>Deposits you hold</span><b>{rupees(money.held)}</b><small>{money.heldOrders ? `To give back on ${count(money.heldOrders, 'order')}` : 'No deposits to give back'}</small></a>
+          <a className="figure" href="#orders?only=unpaid"><span>To collect</span><b>{rupees(money.owed)}</b><small>{money.owedOrders ? `${count(money.owedOrders, 'order')} not paid, deposits included` : 'Every confirmed order is paid'}</small></a>
+          <a className="figure" href="#orders?only=deposits"><span>Deposits you hold</span><b>{rupees(money.held)}</b><small>{money.heldOrders ? `To give back on ${count(money.heldOrders, 'order')}` : 'No deposits to give back'}</small></a>
         </section>
         <section className="card"><h2>Rental lights out now</h2>
           {d.rental.own ? <><p className="hint">{d.rental.out} of {d.rental.own} pieces are with customers</p>
@@ -56,8 +61,15 @@ export default function Dashboard() {
   );
 }
 
+const STEP = { new: 'To confirm', confirmed: 'To pack', ready: 'To hand over' };
+const List = ({ title, none, to, data, line, side }) => (
+  <section className="card"><h2>{title}{data.total > 0 && ` (${data.total})`}</h2>
+    {data.orders.length ? <ul>{data.orders.map((o) => <li key={o.id}><a href={`#${to}&open=${o.id}`}><span><b>{o.name}</b>{line(o)}</span><span>{side(o)}</span></a></li>)}</ul> : <p className="hint">{none}</p>}
+    {data.total > data.orders.length && <a className="more" href={'#' + to}>See all {data.total}</a>}
+  </section>
+);
 const Job = ({ n, to, label, none, tone = '' }) => (
-  <a href={'#orders?status=' + to} className={n ? tone : 'calm'}><b>{n}</b><span>{n ? label : none}</span></a>
+  <a href={'#orders?' + to} className={n ? tone : 'calm'}><b>{n}</b><span>{n ? label : none}</span></a>
 );
 
 function Setup({ s }) {
@@ -65,6 +77,7 @@ function Setup({ s }) {
     [s.contact, 'Add the shop phone and address', 'settings'],
     [s.owner, 'Add the owner details', 'settings'],
     [s.products > 0 && s.photos === s.products, s.products ? `Add your own product photos (${s.photos} of ${s.products} done)` : 'Add your products', 'products'],
+    [s.work, 'Add photos of houses and functions you have lit', 'works'],
     [s.blog, 'Publish a first blog post', 'posts'],
   ];
   const left = steps.filter(([done]) => !done);

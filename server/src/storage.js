@@ -6,18 +6,22 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import { serverDir, uploadDir } from './env.js';
+import { serverDir, trusted, uploadDir } from './env.js';
 
 const TYPES = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
 const dirs = { products: uploadDir, documents: path.join(serverDir, 'private') };
 const bucket = process.env.S3_BUCKET;
+// a folder of its own, for a bucket that other projects use too
+const prefix = process.env.S3_PREFIX ? process.env.S3_PREFIX.replace(/^\/+|\/+$/g, '') + '/' : '';
+const key = (folder, name) => `${prefix}${folder}/${name}`;
 const s3 = bucket && new S3Client({
   region: process.env.AWS_REGION || 'ap-south-1',
   requestChecksumCalculation: 'WHEN_REQUIRED',
+  ...(trusted && { requestHandler: { httpsAgent: { ca: trusted, keepAlive: true, maxSockets: 50 } } }),
   // only for S3-compatible services such as MinIO
   ...(process.env.S3_ENDPOINT && { endpoint: process.env.S3_ENDPOINT, forcePathStyle: true }),
 });
-export const storageName = bucket ? `S3 bucket ${bucket}` : 'this computer';
+export const storageName = bucket ? `S3 bucket ${bucket}${prefix && `, folder ${prefix}`}` : 'this computer';
 
 /** File type from its first bytes; the name and type sent by the browser are not trusted. */
 export function fileType(b) {
@@ -29,7 +33,7 @@ export function fileType(b) {
 
 export async function save(folder, buffer, ext) {
   const name = `${randomUUID()}.${ext}`;
-  if (s3) await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `${folder}/${name}`, Body: buffer, ContentType: TYPES[ext] }));
+  if (s3) await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key(folder, name), Body: buffer, ContentType: TYPES[ext] }));
   else {
     await fs.mkdir(dirs[folder], { recursive: true });
     await fs.writeFile(path.join(dirs[folder], name), buffer);
@@ -42,7 +46,7 @@ export async function open(folder, name) {
   const ext = /^[\w-]+\.(jpg|png|webp|pdf)$/.exec(name)?.[1];
   if (!ext) return null;
   try {
-    if (s3) return { type: TYPES[ext], stream: (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: `${folder}/${name}` }))).Body };
+    if (s3) return { type: TYPES[ext], stream: (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key(folder, name) }))).Body };
     const file = path.join(dirs[folder], name);
     await fs.access(file);
     return { type: TYPES[ext], stream: createReadStream(file) };
@@ -53,6 +57,6 @@ export async function open(folder, name) {
 }
 
 export async function remove(folder, name) {
-  if (s3) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: `${folder}/${name}` }));
+  if (s3) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key(folder, name) }));
   else await fs.rm(path.join(dirs[folder], name), { force: true });
 }

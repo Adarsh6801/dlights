@@ -25,7 +25,7 @@ export default function Cart() {
               <div className="tile"><Art {...i} /></div>
               <div>
                 <h2><Link href={`/product/${i.slug}`}>{i.name}</Link></h2>
-                <p className="small">{i.mode === 'rent' ? 'Rent' : 'Buy'}{line(i) && `, ${rupees(line(i).price)}${i.mode === 'rent' ? ' a day' : ' each'}`}</p>
+                <p className="small">{i.mode === 'rent' ? 'Rent' : 'Buy'}{line(i) && (i.mode === 'buy' ? `, ${rupees(line(i).price)} each` : quote.days > 0 && `, ${rupees(line(i).price)} each for ${quote.days} ${quote.days === 1 ? 'day' : 'days'}`)}</p>
                 {problem(i) && <p className="small bad">{problem(i).message}</p>}
                 <div className="row spread">
                   <Qty value={i.qty} onChange={(n) => cart.setQty(i, n)} label={`Quantity of ${i.name}`} />

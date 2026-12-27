@@ -17,7 +17,7 @@ export default function Customers() {
       <h1>Customers</h1>
       <label>Search by name, phone or email<input id="q" type="search" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       {error && <p className="bad" role="alert">{error}</p>}
-      {found?.length === 0 && <p className="empty">{words ? 'No customer matches.' : 'Customers appear here when they register on the shop.'}</p>}
+      {found?.length === 0 && <p className="empty">{words ? 'No customer matches.' : 'Customers appear here when they register on the shop, or when you add them with a new order.'}</p>}
       <ul className="rows">{found?.map((c) => <li key={c._id}><button onClick={() => setOpen(c)}><span><b>{c.company || c.name}</b><small>{c.company ? c.name : 'Individual'}</small></span><span>{c.phone}<small>{c.prices.length ? 'Has special prices' : c.email}</small></span></button></li>)}</ul>
     </>
   );
@@ -46,21 +46,22 @@ function Customer({ c, onClose }) {
       <h1>{c.company || c.name}</h1>
       <div className="facts">
         {c.company && <p>Contact: {c.name}</p>}
-        <p><a href={`tel:+91${c.phone}`}>{c.phone}</a></p><p><a href={`mailto:${c.email}`}>{c.email}</a></p>
-        <p>{c.document?.type}: <a href={`/api/admin/customers/${c._id}/document`} target="_blank" rel="noreferrer">open document</a></p>
+        <p><a href={`tel:+91${c.phone}`}>{c.phone}</a></p>{c.email && <p><a href={`mailto:${c.email}`}>{c.email}</a></p>}
+        {c.address && <p>{c.address} {c.pincode}</p>}
+        {c.document?.type && <p>{c.document.type}: <a href={`/api/admin/customers/${c._id}/document`} target="_blank" rel="noreferrer">open document</a></p>}
       </div>
       <form onSubmit={savePrices}><section>
-        <h2>Special prices</h2><p className="full">Used whenever this customer orders. Leave a box empty for the usual price.</p>
+        <h2>Special prices</h2><p className="full">Used whenever this customer orders. Leave a box empty for the usual price. Set prices for more days still apply when they are cheaper.</p>
         {products.map((p) => <fieldset key={p._id} className="full pricerow"><legend>{p.name}</legend>
-          {p.rentPerDay != null && <Num label="Rent per day (₹)" placeholder={rupees(p.rentPerDay)} value={prices[p._id]?.rentPerDay} onChange={(v) => set(p, 'rentPerDay', v)} />}
+          {p.rentPerDay != null && <Num label="Rent for one day (₹)" placeholder={rupees(p.rentPerDay)} value={prices[p._id]?.rentPerDay} onChange={(v) => set(p, 'rentPerDay', v)} />}
           {p.buyPrice != null && <Num label="Sale price (₹)" placeholder={rupees(p.buyPrice)} value={prices[p._id]?.buyPrice} onChange={(v) => set(p, 'buyPrice', v)} />}</fieldset>)}
         <div className="actions full"><button>Save prices</button><span role="status">{note}</span></div>
       </section></form>
-      <form onSubmit={newPassword}><section>
-        <h2>Forgotten password</h2>
+      {c.email && <form onSubmit={newPassword}><section>
+        <h2>Website password</h2><p className="full hint">Set one if they forgot theirs, or to let a customer you added sign in with their email.</p>
         <label>New password for this customer<input id="new-pass" name="password" autoComplete="off" minLength={8} maxLength={72} required /></label>
         <div className="actions full"><button>Set password</button><span role="status">{pass}</span></div>
-      </section></form>
+      </section></form>}
     </div>
   );
 }

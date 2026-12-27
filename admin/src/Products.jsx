@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { api, rupees } from './api.js';
-import { Photo, Tags, stock } from './ui.jsx';
+import { api, rentText, rupees } from './api.js';
+import { Num, Photo, Tags, stock } from './ui.jsx';
 
-const BLANK = { name: '', category: '', description: '', specs: [], image: '', buyPrice: null, rentPerDay: null, deposit: 0, saleStock: 0, rentStock: 0, featured: false, active: true };
+const BLANK = { name: '', category: '', description: '', specs: [], image: '', buyPrice: null, rentPerDay: null, rentPacks: [], deposit: 0, saleStock: 0, rentStock: 0, featured: false, active: true };
 
 export default function Products() {
   const [list, setList] = useState(null);
@@ -25,7 +25,7 @@ export default function Products() {
         <li key={p._id}><button onClick={() => setEdit(p)} className={p.active ? '' : 'off'}>
           <img src={p.image || stock(kinds.find((k) => k.slug === p.category)?.drawing)} alt="" />
           <span><b>{p.name}</b><Tags p={p} /><small>{kinds.find((k) => k.slug === p.category)?.name}{!p.active && ', hidden from shop'}</small></span>
-          <span>{p.rentPerDay == null ? 'Not for rent' : `${rupees(p.rentPerDay)} a day`}<small>{p.rentPerDay != null && `${p.rentStock} to rent`}</small></span>
+          <span>{p.rentPerDay == null ? 'Not for rent' : rentText(p)}<small>{p.rentPerDay != null && `${p.rentStock} to rent`}</small></span>
           <span>{p.buyPrice == null ? 'Not for sale' : rupees(p.buyPrice)}<small className={p.buyPrice != null && p.saleStock < 3 ? 'bad' : ''}>{p.buyPrice != null && `${p.saleStock} left to sell`}</small></span>
         </button></li>
       ))}</ul>
@@ -52,6 +52,8 @@ function Form({ start, kinds, onClose }) {
       onClose();
     });
   };
+  const packs = p.rentPacks || [];
+  const pack = (n, patch) => set({ rentPacks: packs.map((k, i) => (i === n ? { ...k, ...patch } : k)) });
   const spec = (n, patch) => set({ specs: p.specs.map((s, i) => (i === n ? { ...s, ...patch } : s)) });
   return (
     <form className="edit" onSubmit={save}>
@@ -69,7 +71,12 @@ function Form({ start, kinds, onClose }) {
       <section>
         <h2>Rent</h2>
         <label className="check full"><input id="can-rent" type="checkbox" checked={p.rentPerDay != null} onChange={(e) => set({ rentPerDay: e.target.checked ? 0 : null })} />Tag: Rent. Customers can rent this</label>
-        {p.rentPerDay != null && <>{num('rentPerDay', 'Rent per day (₹)')}{num('deposit', 'Refundable deposit each (₹)')}{num('rentStock', 'Quantity for rent')}</>}
+        {p.rentPerDay != null && <>{num('rentPerDay', 'Rent for one day (₹)')}{num('deposit', 'Refundable deposit each (₹)')}{num('rentStock', 'Quantity for rent')}
+          <h3 className="full">Set prices for more days</h3>
+          <p className="full hint">For example ₹20 for 3 days. The customer is charged the cheapest mix for their days. If you never rent for a single day, put 0 in Rent for one day.</p>
+          {packs.map((k, i) => <div className="full pack" key={i}><Num label="Days" min="2" max="60" required value={k.days} onChange={(days) => pack(i, { days })} /><Num label="Rent for all those days (₹)" min="1" required value={k.price} onChange={(price) => pack(i, { price })} />
+            <button type="button" className="plain" onClick={() => set({ rentPacks: packs.filter((_, j) => j !== i) })}>Remove</button></div>)}
+          {packs.length < 6 && <button type="button" className="plain" onClick={() => set({ rentPacks: [...packs, { days: packs.length ? '' : 3, price: '' }] })}>Add a set price</button>}</>}
       </section>
       <section>
         <h2>Sale</h2>

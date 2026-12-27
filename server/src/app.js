@@ -11,12 +11,13 @@ import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { serverDir } from './env.js';
-import { Product, Order, Settings, Admin, Category, Customer, Post, DRAWINGS, STATUSES, getSettings } from './models.js';
-import { HttpError, checkDates, editPrices, freeToRent, issueInvoice, moveOrder, placeOrder, quote, today } from './orders.js';
-import { accountRoutes, id, limiter, needCustomer, newPassword, phone, readCustomer, text } from './accounts.js';
-import { HELD, PERIODS, UNPAID, dashboard } from './dashboard.js';
+import { Product, Order, Settings, Admin, Category, Customer, Post, Work, DRAWINGS, PAY_METHODS, STATUSES, WORK_KINDS, getSettings } from './models.js';
+import { listInvoices, listOrders } from './lists.js';
+import { HttpError, changeReturn, checkDates, closeInvoice, editPrices, freeToRent, issueInvoice, moveOrder, placeOrder, quote, reopenInvoice, today } from './orders.js';
+import { accountRoutes, email, id, limiter, needCustomer, newPassword, phone, readCustomer, text } from './accounts.js';
+import { PERIODS, dashboard } from './dashboard.js';
 import { sendInvoice } from './invoice.js';
-import { fileType, open, save } from './storage.js';
+import { fileType, open, remove, save } from './storage.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d), 'Invalid date');
 const rupees = z.number().int().min(0).max(10_000_000);
@@ -50,7 +51,15 @@ const shopCart = cartSchema.extend({
   courierFee: rupees.nullish(),
   account: id.nullish(),
 });
-const shopOrder = orderBase.extend(shopCart.shape).superRefine(needAddress);
+const shopOrder = orderBase.extend({
+  ...shopCart.shape,
+  // someone not on the customer list yet; the rest of their details are in `customer`
+  newCustomer: z.object({ company: text(120).default(''), email: z.union([z.literal('').transform(() => undefined), email]).optional() }).nullish(),
+}).superRefine(needAddress);
+const paymentSchema = z.object({
+  method: z.enum(PAY_METHODS, 'Choose how it was paid.'),
+  reference: text(80), paidOn: date, note: text(300).default(''),
+}).refine((p) => p.method === 'Cash' || p.reference, 'Enter the reference ID of the payment.');
 const image = z.string().regex(/^(\/(uploads|renders)\/[\w-]+\.(jpg|png|webp))?$/);
 const settingsSchema = z.object({
   shopName: text(60).min(1, 'Enter the shop name.'),
@@ -62,6 +71,12 @@ const postSchema = z.object({
   title: text(140).min(3, 'Enter a title.'),
   summary: text(300), body: text(30000), image, published: z.boolean(),
 });
+const workSchema = z.object({
+  title: text(100).min(3, 'Enter a name for the job.'),
+  kind: z.enum(WORK_KINDS), place: text(80),
+  photos: z.array(z.string().regex(/^\/uploads\/[\w-]+\.(jpg|png|webp)$/)).max(30, 'A job can have up to 30 photos.'),
+  published: z.boolean(),
+}).refine((w) => !w.published || w.photos.length, 'Add at least one photo first.');
 const categorySchema = z.object({
   name: text(60).min(2, 'Enter a category name.'),
   line: text(200), drawing: z.enum(DRAWINGS), image, onHome: z.boolean(),
@@ -75,6 +90,8 @@ const productSchema = z.object({
   image,
   buyPrice: rupees.nullable(),
   rentPerDay: rupees.nullable(),
+  rentPacks: z.array(z.object({ days: z.number().int().min(2, 'A set price is for 2 days or more.').max(60, 'A set price can be for up to 60 days.'), price: rupees.min(1, 'Enter the price for the set days.') })).max(6)
+    .refine((k) => new Set(k.map((x) => x.days)).size === k.length, 'Two set prices are for the same number of days.').transform((k) => k.sort((a, b) => a.days - b.days)).optional(),
   deposit: rupees,
   saleStock: rupees,
   rentStock: rupees,
@@ -151,6 +168,8 @@ export function createApp() {
     res.json(p);
   });
 
+  api.get('/works', async (req, res) => res.json(await Work.find({ published: true }).sort({ createdAt: -1 }).limit(200).lean()));
+
   const activeProduct = async (slug) => {
     const p = await Product.findOne({ slug: String(slug), active: true }).lean();
     if (!p) throw new HttpError(404, 'Product not found.');
@@ -211,31 +230,18 @@ export function createApp() {
     res.json({ ok: true });
   });
 
-  admin.get('/summary', async (req, res) => {
-    const t = today();
-    const [fresh, goingOut, dueBack, overdue] = await Promise.all([
-      Order.countDocuments({ status: 'new' }),
-      Order.countDocuments({ status: { $in: ['confirmed', 'ready'] } }),
-      Order.countDocuments({ status: 'handed_over', rentTo: t }),
-      Order.countDocuments({ status: 'handed_over', rentTo: { $ne: null, $lt: t } }),
-    ]);
-    res.json({ fresh, goingOut, dueBack, overdue, today: t });
-  });
   admin.get('/dashboard', async (req, res) => res.json(await dashboard(z.enum(PERIODS).catch('30d').parse(req.query.period))));
-  admin.get('/orders', async (req, res) => {
-    const f = {};
-    if (STATUSES.includes(req.query.status)) f.status = req.query.status;
-    if (req.query.status === 'todo') f.status = { $in: ['confirmed', 'ready'] };
-    if (req.query.status === 'due') Object.assign(f, { status: 'handed_over', rentTo: today() });
-    if (req.query.status === 'late') Object.assign(f, { status: 'handed_over', rentTo: { $ne: null, $lt: today() } });
-    if (req.query.status === 'unpaid') Object.assign(f, UNPAID);
-    if (req.query.status === 'deposits') Object.assign(f, HELD);
-    res.json(await Order.find(f).sort({ createdAt: -1 }).limit(300).lean());
-  });
+  admin.get('/orders', async (req, res) => res.json(await listOrders(req.query)));
+  admin.get('/invoices', async (req, res) => res.json(await listInvoices(req.query)));
   admin.patch('/orders/:id', async (req, res) => {
     const oid = id.parse(req.params.id);
     const body = z.object({ status: z.enum(STATUSES).optional(), paid: z.boolean().optional(), depositReturned: z.boolean().optional() }).parse(req.body);
     const { status, ...flags } = body;
+    if (flags.paid !== undefined) {
+      const { invoice } = (await Order.findById(oid).select('invoice').lean()) || {};
+      if (invoice?.closedAt) throw new HttpError(409, 'The invoice is closed. Reopen it to change the payment.');
+      if (invoice?.number && flags.paid) throw new HttpError(409, 'Close the invoice to mark this order paid.');
+    }
     if (status) await moveOrder(oid, status);
     const o = await Order.findByIdAndUpdate(oid, { $set: flags }, { returnDocument: 'after' }).lean();
     if (!o) throw new HttpError(404, 'Order not found.');
@@ -253,7 +259,24 @@ export function createApp() {
   });
   admin.post('/orders', async (req, res) => {
     const input = shopOrder.parse(req.body);
-    res.status(201).json(await placeOrder(input, await shopWho(input.account)));
+    if (!input.newCustomer || input.account) return res.status(201).json(await placeOrder(input, await shopWho(input.account)));
+    const { name, phone, address, pincode } = input.customer, { company, email } = input.newCustomer;
+    let customer;
+    try { customer = await Customer.create({ type: company ? 'company' : 'individual', name, phone, address, pincode, company, email }); }
+    catch (e) { throw e.code === 11000 ? new HttpError(409, 'A customer with this email is already saved. Choose them under Existing customer.') : e; }
+    try { res.status(201).json(await placeOrder(input, { customer, byShop: true })); }
+    catch (e) { await customer.deleteOne(); throw e; }
+  });
+  // what can be rented on every day from one date to another
+  admin.get('/stock', async (req, res) => {
+    const { from, to } = z.object({ from: date, to: date }).parse(req.query);
+    checkDates(from, to, true);
+    const products = await Product.find({ rentPerDay: { $ne: null } }).select('rentStock').lean();
+    res.json(Object.fromEntries(await Promise.all(products.map(async (p) => [p._id, await freeToRent(p, from, to)]))));
+  });
+  admin.patch('/orders/:id/return', async (req, res) => {
+    const { rentTo, force } = z.object({ rentTo: date, force: z.boolean().default(false) }).parse(req.body);
+    res.json(await changeReturn(id.parse(req.params.id), rentTo, force));
   });
   admin.patch('/orders/:id/prices', async (req, res) => {
     const body = z.object({
@@ -263,6 +286,8 @@ export function createApp() {
     res.json(await editPrices(id.parse(req.params.id), body));
   });
   admin.post('/orders/:id/invoice', async (req, res) => res.json(await issueInvoice(id.parse(req.params.id))));
+  admin.post('/orders/:id/invoice/close', async (req, res) => res.json(await closeInvoice(id.parse(req.params.id), paymentSchema.parse(req.body))));
+  admin.delete('/orders/:id/invoice/close', async (req, res) => res.json(await reopenInvoice(id.parse(req.params.id))));
   admin.get('/orders/:id/invoice', async (req, res) => {
     const o = await Order.findById(id.parse(req.params.id)).lean();
     if (!o?.invoice?.number) throw new HttpError(404, 'Create the invoice first.');
@@ -302,6 +327,23 @@ export function createApp() {
   });
   admin.delete('/posts/:id', async (req, res) => {
     await Post.findByIdAndDelete(id.parse(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // photos are used by one job only, so those taken off it are deleted
+  const dropPhotos = (list) => Promise.all(list.map((p) => remove('products', path.basename(p)).catch((e) => console.error('Photo not deleted:', e.message))));
+  admin.get('/works', async (req, res) => res.json(await Work.find().sort({ createdAt: -1 }).lean()));
+  admin.post('/works', async (req, res) => res.status(201).json(await Work.create(workSchema.parse(req.body))));
+  admin.patch('/works/:id', async (req, res) => {
+    const change = workSchema.parse(req.body);
+    const old = await Work.findByIdAndUpdate(id.parse(req.params.id), change).lean();
+    if (!old) throw new HttpError(404, 'Job not found.');
+    await dropPhotos(old.photos.filter((p) => !change.photos.includes(p)));
+    res.json({ ...old, ...change });
+  });
+  admin.delete('/works/:id', async (req, res) => {
+    const old = await Work.findByIdAndDelete(id.parse(req.params.id)).lean();
+    if (old) await dropPhotos(old.photos);
     res.json({ ok: true });
   });
 

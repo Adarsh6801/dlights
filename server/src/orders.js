@@ -17,10 +17,23 @@ export function checkDates(from, to, allowPast = false) {
   if (countDays(from, to) > 60) throw new HttpError(400, 'For rentals longer than 60 days, please contact the shop.');
 }
 
-/** Pieces of a product free on every day of the range. */
-export async function freeToRent(product, from, to) {
+/**
+ * Rent of one piece for some days: the cheapest mix of single days and set prices such as 3 days for ₹20.
+ * With set prices and no one-day price, every started set is charged in full.
+ */
+export function rentCost(perDay, packs, days) {
+  const cost = [0];
+  for (let d = 1; d <= days; d++) {
+    cost[d] = Math.min(...(perDay || !packs?.length ? [cost[d - 1] + (perDay || 0)] : []), ...(packs || []).map((k) => cost[Math.max(0, d - k.days)] + k.price));
+  }
+  return cost[days];
+}
+
+/** Pieces of a product free on every day of the range. `except` is an order to leave out of the count. */
+export async function freeToRent(product, from, to, except = null) {
   const now = today();
   const orders = await Order.find({
+    ...(except && { _id: { $ne: except } }),
     status: { $nin: ['completed', 'cancelled'] },
     rentFrom: { $lte: to },
     // items still out after their return date are unavailable until they come back
@@ -66,7 +79,9 @@ export async function quote({ items, fulfilment, rentFrom, rentTo, discount = 0,
     const field = i.mode === 'buy' ? 'buyPrice' : 'rentPerDay';
     const special = customer?.prices?.find((x) => String(x.product) === i.product)?.[field];
     const usual = p && p[field];
-    const price = usual == null ? null : (byShop ? i.price : null) ?? special ?? usual;
+    const rates = i.mode === 'rent' && usual != null ? { perDay: special ?? usual, packs: p.rentPacks || [] } : undefined;
+    const own = byShop ? i.price ?? null : null; // for rent, one piece for all the days
+    const price = usual == null ? null : own ?? (rates ? rentCost(rates.perDay, rates.packs, days || 1) : special ?? usual);
     const issue = (message) => problems.push({ product: i.product, mode: i.mode, message });
     if (!p || price == null) {
       issue(p ? `${p.name} is no longer available to ${i.mode}.` : 'A product in your cart is no longer available.');
@@ -77,9 +92,9 @@ export async function quote({ items, fulfilment, rentFrom, rentTo, discount = 0,
       if (i.qty > free) issue(free ? `Only ${free} of ${p.name} available${i.mode === 'rent' ? ' on those dates' : ''}.` : `${p.name} is ${i.mode === 'rent' ? 'fully booked on those dates' : 'out of stock'}.`);
     }
     lines.push({
-      product: String(p._id), name: p.name, mode: i.mode, qty: i.qty, price,
+      product: String(p._id), name: p.name, mode: i.mode, qty: i.qty, price, ...(rates && { rates, agreed: own != null }),
       deposit: i.mode === 'rent' ? p.deposit * i.qty : 0,
-      total: price * i.qty * (i.mode === 'rent' ? days : 1),
+      total: i.mode === 'rent' && !days ? 0 : price * i.qty,
     });
   }
   const subtotal = lines.reduce((s, l) => s + l.total, 0);
@@ -127,6 +142,8 @@ export const placeOrder = (input, who = {}) => oneAtATime(async () => {
   }
 });
 
+export const OPEN_INVOICE = { 'invoice.number': { $gt: '' }, 'invoice.closedAt': null, status: { $ne: 'cancelled' } };
+
 const NEXT = {
   new: ['confirmed', 'cancelled'],
   confirmed: ['ready', 'cancelled'],
@@ -136,7 +153,7 @@ const NEXT = {
 
 export async function moveOrder(id, status) {
   const from = Object.keys(NEXT).filter((s) => NEXT[s].includes(status));
-  const order = await Order.findOneAndUpdate({ _id: id, status: { $in: from } }, { status }, { returnDocument: 'after' });
+  const order = await Order.findOneAndUpdate({ _id: id, status: { $in: from } }, [{ $set: { status, ...(status === 'completed' && { returnedOn: { $cond: ['$rentFrom', today(), null] } }) } }], { updatePipeline: true,  returnDocument: 'after' });
   if (!order) throw new HttpError(409, 'This order has already moved on. Refresh and try again.');
   if (status === 'cancelled') {
     for (const i of order.items) if (i.mode === 'buy') await Product.updateOne({ _id: i.product }, { $inc: { saleStock: i.qty } });
@@ -154,8 +171,11 @@ export const editPrices = (id, { items, discount, courierFee }) => oneAtATime(as
     const change = items.find((i) => i.product === String(line.product) && i.mode === line.mode);
     if (!change) continue;
     line.price = change.price;
-    line.total = change.price * line.qty * (line.mode === 'rent' ? o.days : 1);
-    if (line.mode === 'rent') line.deposit = change.deposit;
+    line.total = change.price * line.qty;
+    if (line.mode === 'rent') {
+      line.deposit = change.deposit;
+      line.agreed = change.price !== rentCost(line.rates.perDay, line.rates.packs, o.days);
+    }
   }
   o.subtotal = o.items.reduce((s, l) => s + l.total, 0);
   o.depositTotal = o.items.reduce((s, l) => s + l.deposit, 0);
@@ -165,6 +185,48 @@ export const editPrices = (id, { items, discount, courierFee }) => oneAtATime(as
   o.total = o.subtotal - o.discount + o.courierFee + o.depositTotal;
   if (o.invoice?.number) o.invoice.revisedAt = new Date();
   await o.save();
+  return o;
+});
+
+/** Moves the expected return day. Rent is charged for the new number of days unless the shop agreed its own, and the stock is held until then. */
+export const changeReturn = (id, rentTo, force) => oneAtATime(async () => {
+  const o = await Order.findById(id);
+  if (!o?.rentFrom) throw new HttpError(404, 'Rental not found.');
+  if (['completed', 'cancelled'].includes(o.status)) throw new HttpError(409, 'This order is closed, so its dates cannot change.');
+  if (o.paid) throw new HttpError(409, o.invoice?.closedAt ? 'Reopen the invoice first, because the rent changes with the days.' : 'This order is marked paid. Untick Paid first, because the rent changes with the days.');
+  checkDates(o.rentFrom, rentTo, true);
+  if (!force) {
+    for (const line of o.items.filter((l) => l.mode === 'rent')) {
+      const p = await Product.findById(line.product).lean();
+      const free = p ? await freeToRent(p, o.rentFrom, rentTo, o._id) : line.qty;
+      if (free < line.qty) throw new HttpError(409, `Other orders need ${line.name} on those days. Only ${free} would be free, and this order has ${line.qty}.`, { clash: true });
+    }
+  }
+  o.rentTo = rentTo;
+  o.days = countDays(o.rentFrom, rentTo);
+  for (const line of o.items) {
+    if (line.mode !== 'rent' || line.agreed) continue;
+    line.price = rentCost(line.rates.perDay, line.rates.packs, o.days);
+    line.total = line.price * line.qty;
+  }
+  o.subtotal = o.items.reduce((s, l) => s + l.total, 0);
+  if (o.discount > o.subtotal) throw new HttpError(409, 'The discount would be more than the rent. Lower the discount first.');
+  o.total = o.subtotal - o.discount + o.courierFee + o.depositTotal;
+  if (o.invoice?.number) o.invoice.revisedAt = new Date();
+  await o.save();
+  return o;
+});
+
+/** Records how an invoice was paid. That closes it and marks the order paid. */
+export const closeInvoice = (id, payment) => oneAtATime(async () => {
+  if (payment.paidOn > today()) throw new HttpError(400, 'The payment date is in the future.');
+  const o = await Order.findOneAndUpdate({ _id: id, ...OPEN_INVOICE }, { $set: { paid: true, 'invoice.closedAt': new Date(), 'invoice.payment': payment } }, { returnDocument: 'after' });
+  if (!o) throw new HttpError(409, 'There is no open invoice for this order.');
+  return o;
+});
+export const reopenInvoice = (id) => oneAtATime(async () => {
+  const o = await Order.findOneAndUpdate({ _id: id, 'invoice.closedAt': { $ne: null } }, { $set: { paid: false }, $unset: { 'invoice.closedAt': 1, 'invoice.payment': 1 } }, { returnDocument: 'after' });
+  if (!o) throw new HttpError(409, 'This invoice is not closed.');
   return o;
 });
 

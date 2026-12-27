@@ -19,7 +19,7 @@ export const limiter = (limit, minutes, keyGenerator) => rateLimit({
   message: { error: 'Too many attempts. Please wait a few minutes.' },
 });
 
-const email = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(200));
+export const email = z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(200));
 const signup = z.object({
   type: z.enum(['individual', 'company']),
   name: text(80).min(2, 'Enter the full name.'),

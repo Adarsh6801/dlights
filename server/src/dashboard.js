@@ -1,12 +1,12 @@
-import { Order, Post, Product, getSettings } from './models.js';
-import { addDays, today } from './orders.js';
+import { Order, Post, Product, Work, getSettings } from './models.js';
+import { OPEN_INVOICE, addDays, today } from './orders.js';
 
 export const PERIODS = ['7d', '30d', '13w', '12m'];
 const OPEN = ['new', 'confirmed', 'ready'];
 
 // the calendar day in India on which something happened
 const dayOf = (date) => new Date(date.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
-const startOf = (day) => new Date(day + 'T00:00:00+05:30');
+export const startOf = (day) => new Date(day + 'T00:00:00+05:30');
 const addMonths = (day, n) => { const d = new Date(day); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
 
 /** The bars of a period, and the equally long period before it. `to` is not included. */
@@ -69,6 +69,15 @@ async function week(t) {
   return days;
 }
 
+/** One of the lists on the home page: how many there are, and the first few. */
+async function list(filter, sort) {
+  const [total, orders] = await Promise.all([
+    Order.countDocuments(filter),
+    Order.find(filter).select('code customer.name customer.company customer.phone status rentFrom rentTo total invoice.number invoice.issuedAt createdAt').sort(sort).limit(5).lean(),
+  ]);
+  return { total, orders: orders.map((o) => ({ id: String(o._id), code: o.code, name: o.customer?.company || o.customer?.name, phone: o.customer?.phone, status: o.status, rentFrom: o.rentFrom, rentTo: o.rentTo, total: o.total, invoice: o.invoice?.number, issued: o.invoice?.issuedAt && dayOf(o.invoice.issuedAt), placed: dayOf(o.createdAt) })) };
+}
+
 export async function dashboard(period) {
   const t = today();
   const [fresh, toPack, dueBack, late, owing, held, out, products, shop, posts, everOrdered, figures, days] = await Promise.all([
@@ -85,8 +94,10 @@ export async function dashboard(period) {
   const away = {};
   for (const o of out) for (const i of o.items) if (i.mode === 'rent') away[i.product] = (away[i.product] || 0) + i.qty;
   const rental = products.filter((p) => p.rentPerDay != null && p.rentStock > 0).map((p) => ({ id: String(p._id), name: p.name, out: away[p._id] || 0, own: p.rentStock }));
+  const [returns, orders, invoices] = await Promise.all([list(OUT, { rentTo: 1 }), list(PENDING, { createdAt: 1 }), list(OPEN_INVOICE, { 'invoice.issuedAt': 1 })]);
   return {
     today: t,
+    pending: { returns, orders, invoices },
     now: { fresh, toPack, dueBack, late },
     money: {
       // a finished order that was never paid no longer owes its deposit
@@ -99,11 +110,13 @@ export async function dashboard(period) {
     sales: figures,
     setup: {
       contact: Boolean(shop.phone && shop.address), owner: Boolean(shop.ownerName),
-      photos: products.filter((p) => p.image && !p.image.startsWith('/renders/')).length, products: products.length, blog: Boolean(posts), order: Boolean(everOrdered),
+      photos: products.filter((p) => p.image && !p.image.startsWith('/renders/')).length, products: products.length, blog: Boolean(posts), work: Boolean(await Work.exists({ published: true })), order: Boolean(everOrdered),
     },
   };
 }
 
-// also used to filter the order list, so a figure and the list it opens always agree
+// also used by lists.js, so a figure and the list it opens always agree
 export const UNPAID = { paid: false, status: { $nin: ['new', 'cancelled'] } };
+export const OUT = { status: 'handed_over', rentTo: { $ne: null } };
+export const PENDING = { status: { $in: OPEN } };
 export const HELD = { paid: true, depositReturned: false, depositTotal: { $gt: 0 } };

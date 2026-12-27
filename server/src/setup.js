@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { envFile, serverDir } from './env.js';
+import { connect } from './db.js';
 import { Admin, Product, addFirstCategories, getSettings } from './models.js';
 import { sampleProducts } from './samples.js';
 
@@ -18,7 +19,7 @@ if (!fs.existsSync(envFile)) {
 }
 dotenv.config({ path: envFile, override: true, quiet: true });
 
-await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
+await connect();
 const { ADMIN_USERNAME: username, ADMIN_PASSWORD: password } = process.env;
 if (!(await Admin.exists({}))) {
   if (!username || !password) throw new Error('Set ADMIN_USERNAME and ADMIN_PASSWORD in server/.env');

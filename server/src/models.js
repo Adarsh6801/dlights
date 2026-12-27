@@ -4,6 +4,8 @@ const { Schema, model } = mongoose;
 export const DRAWINGS = ['mala', 'serial', 'mh', 'accessory', 'led', 'electronics']; // stock photos for things without their own
 export const STATUSES = ['new', 'confirmed', 'ready', 'handed_over', 'completed', 'cancelled'];
 
+export const PAY_METHODS = ['UPI', 'Bank transfer', 'Card', 'Cheque', 'Cash'];
+
 const money = { type: Number, min: 0 };
 
 // Products point to a category by its slug, which never changes.
@@ -37,18 +39,36 @@ export const Post = model('Post', new Schema({
   publishedAt: { type: Date, default: null },
 }, { timestamps: true }));
 
+/** A house or function the shop has lit, shown under Our work. The first photo is the cover. */
+export const WORK_KINDS = ['house', 'function', 'other'];
+export const Work = model('Work', new Schema({
+  title: { type: String, required: true },
+  kind: { type: String, enum: WORK_KINDS, required: true },
+  place: { type: String, default: '' },
+  photos: { type: [String], default: [] },
+  published: { type: Boolean, default: false },
+}, { timestamps: true }));
+
 export const Customer = model('Customer', new Schema({
   type: { type: String, enum: ['individual', 'company'], required: true },
   name: { type: String, required: true }, // the contact person, for a company
   company: { type: String, default: '' },
-  email: { type: String, required: true, unique: true },
+  email: String, // customers added by the shop may have none; without a password they cannot sign in
   phone: { type: String, required: true },
-  passwordHash: { type: String, required: true },
+  address: { type: String, default: '' },
+  pincode: { type: String, default: '' },
+  passwordHash: String,
   session: { type: Number, default: 1 }, // raised to sign the customer out everywhere
   document: { type: { type: String }, file: String },
   // special prices for this customer; null means the usual price
   prices: [{ _id: false, product: { type: Schema.Types.ObjectId, ref: 'Product' }, buyPrice: Number, rentPerDay: Number }],
-}, { timestamps: true }));
+}, { timestamps: true }).index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $type: 'string' } } }));
+
+/** Replaces the older email index, which allowed only one customer without an email. */
+export async function updateIndexes() {
+  await Customer.init().catch(() => {});
+  await Customer.syncIndexes();
+}
 
 export const Product = model('Product', new Schema({
   name: { type: String, required: true },
@@ -60,7 +80,8 @@ export const Product = model('Product', new Schema({
   image: { type: String, default: '' },
   // null means the product is not offered that way
   buyPrice: { ...money, default: null },
-  rentPerDay: { ...money, default: null },
+  rentPerDay: { ...money, default: null }, // 0 when only the set prices below are used
+  rentPacks: [{ _id: false, days: Number, price: Number }], // set prices, as in 3 days for ₹20
   deposit: { ...money, default: 0 },
   saleStock: { ...money, default: 0 }, // pieces left to sell
   rentStock: { ...money, default: 0 }, // pieces owned for renting
@@ -76,7 +97,8 @@ export const Order = model('Order', new Schema({
   },
   fulfilment: { type: String, enum: ['pickup', 'courier'], required: true },
   rentFrom: { type: String, default: null }, // YYYY-MM-DD, both days included
-  rentTo: { type: String, default: null },
+  rentTo: { type: String, default: null }, // the expected return day
+  returnedOn: { type: String, default: null }, // the day the lights really came back
   days: { type: Number, default: 0 },
   items: [{
     _id: false,
@@ -84,7 +106,9 @@ export const Order = model('Order', new Schema({
     name: String,
     mode: { type: String, enum: ['buy', 'rent'] },
     qty: Number,
-    price: Number,
+    price: Number, // of one piece; for rent, one piece for all the days
+    rates: { perDay: Number, packs: [{ _id: false, days: Number, price: Number }] }, // what the rent was worked out from
+    agreed: { type: Boolean, default: false }, // rent typed in by the shop, so it does not follow the days
     deposit: Number,
     total: Number,
   }],
@@ -94,7 +118,11 @@ export const Order = model('Order', new Schema({
   depositTotal: Number,
   total: Number,
   status: { type: String, enum: STATUSES, default: 'new', index: true },
-  invoice: { number: String, issuedAt: Date, revisedAt: Date },
+  invoice: {
+    number: String, issuedAt: Date, revisedAt: Date,
+    closedAt: Date, // set when the payment is recorded, which also marks the order paid
+    payment: { method: { type: String, enum: PAY_METHODS }, reference: String, paidOn: String, note: String },
+  },
   paid: { type: Boolean, default: false },
   depositReturned: { type: Boolean, default: false },
 }, { timestamps: true }));

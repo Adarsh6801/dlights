@@ -6,13 +6,13 @@ import JsonLd from '@/components/JsonLd';
 import ProductCard from '@/components/ProductCard';
 import { read, readItem } from '@/lib/api';
 import { crumbData, inCity, offered, pageMeta, siteUrl } from '@/lib/seo';
-import { rupees } from '@/lib/shop';
+import { rentText, rupees } from '@/lib/shop';
 
 const get = (slug) => readItem(`/products/${encodeURIComponent(slug)}`);
 export async function generateMetadata({ params }) {
   const p = await get((await params).slug);
   if (!p) return {};
-  const prices = [p.rentPerDay != null && `Rent ${rupees(p.rentPerDay)} a day`, p.buyPrice != null && `Buy ${rupees(p.buyPrice)}`].filter(Boolean).join(', ');
+  const prices = [p.rentPerDay != null && `Rent ${rentText(p)}`, p.buyPrice != null && `Buy ${rupees(p.buyPrice)}`].filter(Boolean).join(', ');
   return pageMeta({
     title: `${p.name} ${offered([p])}`.trim() + inCity(await read('/settings')),
     description: `${prices && prices + '. '}${p.description}`,
