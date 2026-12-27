@@ -1,0 +1,19 @@
+{
+  "name": "dlights",
+  "private": true,
+  "workspaces": [
+    "server",
+    "web",
+    "admin"
+  ],
+  "scripts": {
+    "setup": "npm run setup -w server",
+    "dev": "concurrently -k -n api,web,admin -c yellow,magenta,cyan \"npm run dev -w server\" \"npm run dev -w web\" \"npm run dev -w admin\"",
+    "build": "npm run build -w web && npm run build -w admin",
+    "start": "concurrently -k -n api,web \"npm start -w server\" \"npm start -w web\"",
+    "test": "npm test -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
